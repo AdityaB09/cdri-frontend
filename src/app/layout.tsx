@@ -1,3 +1,4 @@
+import EngineConnection from './EngineConnection';
 import "./styles/globals.css";
 import Link from "next/link";
 
@@ -14,7 +15,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             <Link href="/eda">Insights</Link>
           </nav>
         </header>
-        <main className="mx-auto max-w-6xl px-4 py-6">{children}</main>
+        <main className="mx-auto max-w-6xl px-4 py-6"><EngineConnection/>{children}</main>
       </body>
     </html>
   );
