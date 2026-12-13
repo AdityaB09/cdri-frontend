@@ -1,24 +1,27 @@
 "use client";
-import React,{useEffect,useRef,useState} from 'react';
-import {useRouter} from 'next/navigation';
-export default function EngineConnection(){
- const [state,setState]=useState('idle');
- const active=useRef<AbortController|null>(null);
+import React,{useEffect,useRef,useState,useCallback} from "react";
+import {useRouter} from "next/navigation";
+const base=(process.env.NEXT_PUBLIC_BACKEND_URL || "https://cdri-backend.onrender.com").replace(/\/+$/,"");
+const endpoint=base+"/health";
+export default function EngineConnection({children}:{children:React.ReactNode}){
+ const [state,setState]=useState("checking"),[revision,setRevision]=useState(0);
+ const active=useRef<AbortController|null>(null),ready=useRef(false);
  const router=useRouter();
- useEffect(()=>()=>{active.current?.abort();active.current=null},[]);
- async function start(){
+ const probe=useCallback(async(manual:boolean)=>{
   if(active.current)return;
-  const c=new AbortController();active.current=c;setState('connecting');
-  const url=(process.env.NEXT_PUBLIC_BACKEND_URL || 'https://cdri-backend.onrender.com').replace(/\/+$/, '')+'/health';
-  if(!url.startsWith('https://')&&!url.startsWith('http://localhost')){active.current=null;setState('retry');return;}
-  const timer=setTimeout(()=>c.abort(),120000);
+  const c=new AbortController();active.current=c;
+  if(manual)setState("connecting");const timer=setTimeout(()=>c.abort(),manual?120000:12000);
   try{
-   while(!c.signal.aborted){
-    try{const r=await fetch(url,{signal:c.signal,cache:'no-store'});if(!r.ok)throw Error();const j=await r.json();if(j.status!=='ok'&&j.ok!==true)throw Error();if(active.current===c){setState('ready');router.refresh();}return;}
-    catch{if(c.signal.aborted)break;await new Promise(r=>setTimeout(r,3500))}
-   }
-   if(active.current===c)setState('retry');
+   do{
+    try{
+     const r=await fetch("/engine/health",{signal:c.signal,cache:"no-store"});if(!r.ok)throw Error("Not ready");
+     const j=await r.json();if(j.ok!==true&&!["ok","up","healthy"].includes(String(j.status).toLowerCase()))throw Error("Not ready");
+     if(active.current===c){setState("ready");if(!ready.current){ready.current=true;setRevision(v=>v+1);router.refresh();}}return;
+    }catch{if(!manual||c.signal.aborted)break;await new Promise(r=>setTimeout(r,3000))}
+   }while(!c.signal.aborted);
+   if(active.current===c){ready.current=false;setState("idle")}
   }finally{clearTimeout(timer);if(active.current===c)active.current=null}
- }
- return <section aria-label="Analysis engine" style={{display:'flex',alignItems:'center',justifyContent:'space-between',gap:12,flexWrap:'wrap',margin:'12px 0',padding:'12px 16px',border:'1px solid #52685c',borderRadius:10,background:'#202a26',color:'#f1f5f3'}}><strong role="status" aria-live="polite">{state==='connecting'?'Connecting to analysis engine…':state==='ready'?'Analysis engine connected':state==='retry'?'Reconnect analysis engine':'Analysis engine'}</strong><a href={(process.env.NEXT_PUBLIC_BACKEND_URL || 'https://cdri-backend.onrender.com').replace(/\/+$/, '')+'/health'} target="_blank" rel="noopener noreferrer" style={{color:'#a4c5af',textDecoration:'underline'}}>Open backend ↗</a>{state!=='ready'&&<button type="button" disabled={state==='connecting'} onClick={start} style={{border:0,borderRadius:7,padding:'8px 14px',background:'#a4c5af',color:'#17231d',fontWeight:600}}>{state==='connecting'?'Connecting…':state==='retry'?'Retry':'Start backend'}</button>}</section>
+ },[router]);
+ useEffect(()=>{void probe(false);const focus=()=>void probe(false);window.addEventListener("focus",focus);return()=>{window.removeEventListener("focus",focus);active.current?.abort();active.current=null}},[probe]);
+ return <><section aria-label="Backend connection" className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl p-4 border border-neutral-200 bg-white text-neutral-900"><div><strong role="status" aria-live="polite">{state==="ready"?"Backend connected":state==="connecting"?"Starting backend…":state==="checking"?"Checking backend…":"Analysis engine"}</strong>{state==="idle"&&<p className="mt-1 text-xs opacity-70">Start the backend to access interactive features.</p>}</div><div className="flex flex-wrap items-center gap-3"><a href={endpoint} target="_blank" rel="noopener noreferrer" className="text-sm underline">Open backend ↗</a>{state!=="ready"&&<button type="button" disabled={state==="connecting"} onClick={()=>void probe(true)} className="rounded-lg px-3 py-2 text-sm font-semibold border border-neutral-300 bg-neutral-50 text-neutral-900">{state==="connecting"?"Connecting…":"Start backend"}</button>}</div></section><React.Fragment key={revision}>{children}</React.Fragment></>;
 }
